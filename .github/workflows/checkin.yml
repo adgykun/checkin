@@ -76,3 +76,17 @@ jobs:
           else
             curl -fsS -m 10 "$URL/fail" || true
           fi
+
+      # 签到本身的异常（某站点失败、登录态失效）由 cf-checkin-push 负责推送，
+      # 这里只通报工作流级别的失败：KV 不可用、配置缺失、脚本报错。
+      - name: 失败通知
+        if: failure()
+        continue-on-error: true
+        env:
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+        run: |
+          BODY="仓库：${{ github.repository }}
+          流程：${{ github.workflow }}
+          时间：$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')
+          日志：${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          bash notify.sh "❌ checkin 签到任务失败" "$BODY"
