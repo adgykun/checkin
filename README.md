@@ -21,7 +21,7 @@
 
 ```
                     ┌──────────────────┐
-  cron 每 30 分钟 ──▶│ GitHub Actions   │
+  cron 每 30 分钟 ──▶│ GitHub Actions   │  ← 两个触发源：schedule + cron-job.org
   或 workflow_dispatch│  (node run.mjs)  │
                     └────────┬─────────┘
                              │ 通过 KV REST API 读写
@@ -106,38 +106,6 @@ v1:flags                             开关（比如 {"qoder":{"off":true}}）
 > `dy-cookie-proxy` 仍然不能搬 —— 它的限流是「读计数 → 判断 → +1 → 写回」，
 > 全在毫秒内完成，而流量来自不同时间的不同请求，写缓存帮不上忙。
 
-## 数据怎么流
-
-```
-                    ┌──────────────────┐
-  cron 每 30 分钟 ──▶│ GitHub Actions   │  ← 两个触发源：schedule + cron-job.org
-  或 workflow_dispatch│  (node run.mjs)  │
-                    └────────┬─────────┘
-                             │ 通过 KV REST API 读写
-                             ▼
-                    ┌─────────────────┐
-                    │  CHECKIN_KV     │  ← 签到结果按 v1:run:<工具>:<时间>:<账号> 存
-                    └────────┬────────┘
-                             │ 读
-                             ▼
-                    ┌─────────────────┐
-                    │ cf-checkin-push │  ← 单独一个仓库，挑异常推飞书
-                    └─────────────────┘
-```
-
-KV 里的键分几类：
-
-```
-v1:run:<tool>:<rev时间戳>:<账号>     单次运行记录（90 天滚动）
-v1:trace:<tool>:<rev时间戳>:<账号>   详细追踪
-v1:acct:<tool>:<账号>                账号配置
-v1:schedidx:<tool>                   调度索引
-v1:tool:<tool>                       工具元信息
-v1:flags                             开关（比如 {"qoder":{"off":true}}）
-```
-
-时间戳是**取反写**的（`1e13 - 真实毫秒`），这样 KV 按字典序排列时最新的在最前。
-
 ## 部署
 
 推到 GitHub 就生效。手动跑一次：
@@ -178,7 +146,6 @@ curl -X PUT \
 
 重建后记得**把 Actions 的 workflow 禁用**，否则两边同时跑。
 
-
 ## ⚠️ 会被自动覆盖
 
 这个仓库的 `index.js` 是从上游 [chevy222/app-cf-checkin](https://github.com/chevy222/app-cf-checkin) 同步来的构建产物。
@@ -186,6 +153,32 @@ curl -X PUT \
 [`cf-checkin-sync`](https://github.com/adgykun/cf-checkin-sync) 每 6 小时会从上游拉最新版本**整文件覆盖**部署。
 
 **如果你想自己改这个 Worker，先去把 sync 停掉**，否则改动最多 6 小时就会被冲掉。
+
+## 失败通知
+
+工作流失败时自动推飞书。
+
+**分两种失败**：
+
+| 类型 | 谁负责通知 | 例子 |
+|---|---|---|
+| 业务异常 | `cf-checkin-push` | 某站点签到失败、登录态失效 |
+| 工作流失败 | 本仓库的失败通知步骤 | KV 不可用、配置缺失、脚本报错 |
+
+这两者是分开的 —— 签到本身出错不该让 workflow 失败（还有别的站点要继续跑），
+所以业务异常走 `cf-checkin-push`，这里只管「整个任务没跑起来」。
+
+实现是根目录的 `notify.sh`，在 workflow 的 `if: failure()` 步骤里调用。
+
+**两个坑**：
+
+- **飞书失败时也返回 HTTP 200**，真正要看响应体里的 `code` 字段。
+  `{"code":0}` 是成功，`{"code":9499}` 是失败。只判断 HTTP 状态码会把失败当成功。
+- **JSON 转义不能依赖 python3**。最初用 `python3 -c 'json.dumps(...)'`，
+  本地 Git bash 没有它，转义直接失败，飞书回 9499 Bad Request。
+  现在改成纯 bash 字符串替换，零依赖。
+
+通知失败不影响主任务 —— `notify.sh` 退出码永远是 0。
 
 ## 出问题怎么查
 
