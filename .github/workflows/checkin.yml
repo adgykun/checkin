@@ -35,6 +35,7 @@ on:
 
 permissions:
   contents: read
+  actions: read   # notify-daily.sh 查今天的失败 run 需要
 
 # 关键：保证同一时刻只有一个实例
 # 签到流程里有「读锁 → 写锁」的逻辑，KV REST API 有 54 秒传播延迟，
@@ -84,9 +85,10 @@ jobs:
         continue-on-error: true
         env:
           FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           BODY="仓库：${{ github.repository }}
           流程：${{ github.workflow }}
           时间：$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')
           日志：${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          bash notify.sh "❌ checkin 签到任务失败" "$BODY"
+          bash notify-daily.sh "❌ checkin 签到任务失败" "$BODY"
