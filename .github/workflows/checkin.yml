@@ -1,0 +1,75 @@
+name: checkin
+
+# ===============================================================
+# 签到台定时任务（GitHub Actions 版）
+#
+# 和 Cloudflare Worker 版本跑的是同一份 index.js，
+# 区别只是调度器和 KV 访问方式不同。
+#
+# ⚠️ 两套不要同时开
+#    Cloudflare 那边也有一个 */30 的 cron。
+#    如果两边都开着，签到会跑两遍 —— 大部分站点会返回「今日已签」不影响，
+#    但锁机制（lockKey）会互相干扰，可能出现莫名的 skipped。
+#
+#    切换方式：
+#      用 Actions  → 去 Cloudflare 把 checkin 的 cron 删掉
+#      用 Worker   → 在仓库 Settings → Actions 里禁用本 workflow
+#
+# 需要的 Secrets：
+#   CF_API_TOKEN     Cloudflare API Token（KV Storage:Edit）
+#   CF_ACCOUNT_ID    账号 ID
+#   CHECKIN_KV_ID    签到数据所在的 KV id
+#   CHECKIN_PASSWORD 管理面板口令（可选，签到流程通常不需要）
+# ===============================================================
+
+on:
+  # 默认关闭 —— 因为 Cloudflare 那边已经在跑，两边同时开会重复签到。
+  # 要切到 Actions，先把这里放开，再去 Cloudflare 删掉 cron。
+  # schedule:
+  #   - cron: '*/30 * * * *'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 关键：保证同一时刻只有一个实例
+# 签到流程里有「读锁 → 写锁」的逻辑，KV REST API 有 54 秒传播延迟，
+# 靠 concurrency 从外部保证串行，锁就不会失效。
+concurrency:
+  group: checkin
+  cancel-in-progress: false
+
+jobs:
+  checkin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 执行签到
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CHECKIN_KV_ID: ${{ secrets.CHECKIN_KV_ID }}
+          CHECKIN_PASSWORD: ${{ secrets.CHECKIN_PASSWORD }}
+        run: node run.mjs
+
+      - name: 心跳上报
+        if: always()
+        continue-on-error: true
+        run: |
+          URL="${{ secrets.HEALTHCHECKS_URL }}"
+          [ -z "$URL" ] && exit 0
+          if [ "${{ job.status }}" = "success" ]; then
+            curl -fsS -m 10 "$URL" || true
+          else
+            curl -fsS -m 10 "$URL/fail" || true
+          fi
