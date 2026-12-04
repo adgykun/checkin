@@ -17,21 +17,14 @@
 
 > 曾经还接过 qoder（活动列表空了，已关）和 trae（只能在本地读客户端凭据，无法上云，已放弃）。
 
-## 它跑在哪
-
-**Cloudflare Worker**，cron `*/30 * * * *`。
-
-这是整个体系里**唯一必须留在 Cloudflare 的定时任务**，原因见下面的「为什么不迁走」。
-
-管理面板：`https://checkin.agguliaib.workers.dev`
-
 ## 数据怎么流
 
 ```
-                    ┌─────────────────┐
-  cron 每 30 分钟 ──▶│  checkin Worker │
-                    └────────┬────────┘
-                             │ 写
+                    ┌──────────────────┐
+  cron 每 30 分钟 ──▶│ GitHub Actions   │
+  或 workflow_dispatch│  (node run.mjs)  │
+                    └────────┬─────────┘
+                             │ 通过 KV REST API 读写
                              ▼
                     ┌─────────────────┐
                     │  CHECKIN_KV     │  ← 签到结果按 v1:run:<工具>:<时间>:<账号> 存
@@ -56,21 +49,74 @@ v1:flags                             开关（比如 {"qoder":{"off":true}}）
 
 时间戳是**取反写**的（`1e13 - 真实毫秒`），这样 KV 按字典序排列时最新的在最前。
 
+## 它跑在哪
+
+**GitHub Actions**，每 30 分钟一次，由 cron-job.org 外部触发兜底。
+
+> 2026-12-04 从 Cloudflare Worker 迁过来。Cloudflare 上的 cron 已删除，Worker 本体保留（需要时可以部署回去，管理面板也还在）。
+
+### 两种运行方式共用同一份 index.js
+
+`index.js` 是标准 Cloudflare Worker 模块，只依赖 `fetch`，没有用到 `caches` / `waitUntil` / `DurableObject` / `htmlRewriter` 这些 Cloudflare 独有的东西。所以它能原样搬到 Node 里跑。
+
+区别只在调度器和 KV 的访问方式：
+
+| | Cloudflare | GitHub Actions |
+|---|---|---|
+| 调度 | Worker cron | workflow schedule + cron-job.org |
+| KV | 原生绑定，强一致 | REST API，有 54 秒传播延迟 |
+| 入口 | HTTP 面板 | 只能看 KV 数据 |
+
 ## 为什么不迁到 GitHub Actions
 
-试过，结论是不行。
+~~试过，结论是不行。~~
 
-这个 Worker 的签到流程是「**写日志 → 立刻回读确认**」。而 Cloudflare KV 的 REST API 有约 **54 秒的跨请求传播窗口**（实测值，官方标称 60 秒内）：
+**2026-12-04 更正：能迁，已经迁了。**
+
+原来的结论是基于「KV REST API 有 54 秒传播延迟」这个事实推出的，但漏了一个解法：**写缓存**。
+
+签到流程是「读锁 → 写锁 → 跑签到 → 写日志」，锁机制依赖写后立刻读。不开缓存的话确实会失效：
 
 ```
-写入 → 立即读 → 读到旧值 → 误判签到失败 → 重复签到 → 被站点拒绝
+实例 A 写锁 → 54 秒内实例 B 读不到锁 → 两个都在跑 → 重复签到
 ```
 
-Cloudflare 运行时内部的 KV 是强一致的，没有这个问题。所以它必须留在 Cloudflare。
+加 write-through cache 之后：
 
-同类的还有 `dy-cookie-proxy`（限流计数器在同一请求内读写）。
+```
+同一进程内：写进去立刻能读到，锁正常工作
+跨进程：靠 workflow 的 concurrency 保证只有一个实例
+```
+
+实测对比（同一个 KV，同一个 key）：
+
+```
+开启缓存：写 alpha → 读 alpha；覆盖 beta → 读 beta；删除 → null
+关闭缓存：写 alpha → 读 alpha；覆盖 beta → 读 alpha   ← 读到旧值
+```
+
+所以两道防线：进程内靠缓存，进程间靠 concurrency。
 
 ## 部署
+
+### GitHub Actions（当前使用）
+
+推到 GitHub 就生效。手动跑一次：
+
+```bash
+gh workflow run checkin.yml
+```
+
+需要的 Secrets：
+
+| 名称 | 说明 |
+|---|---|
+| `CF_API_TOKEN` | Cloudflare API Token（KV Storage:Edit） |
+| `CF_ACCOUNT_ID` | 账号 ID |
+| `CHECKIN_KV_ID` | 签到数据所在的 KV id |
+| `CHECKIN_PASSWORD` | 管理面板口令（签到流程通常不需要） |
+
+### Cloudflare Worker（备用 / 回滚）
 
 ```bash
 # 1. 建 KV
@@ -78,18 +124,37 @@ wrangler kv namespace create CHECKIN_KV
 # 把返回的 id 填进 wrangler.toml 的 [[kv_namespaces]]
 
 # 2. 注入口令
-wrangler secret put ADMIN_TOKEN
+wrangler secret put PASSWORD
 
 # 3. 部署
 wrangler deploy
+
+# 4. 配 cron（当前是空的，部署后要手动加）
+curl -X PUT \
+  -H "Authorization: Bearer $CF_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '[{"cron":"*/30 * * * *"}]' \
+  https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/checkin/schedules
 ```
 
-## 需要的凭据
+> **注意 `schedules` 接口的 body 是裸数组 `[{...}]`，不是 `{"schedules":[...]}`。**
+> 传对象会报 `10026 Could not parse request body`。
+> 清空 cron 就传 `[]`。DELETE 方法不支持（405）。
 
-| 名称 | 类型 | 用途 |
-|---|---|---|
-| `CHECKIN_KV` | KV 绑定 | 所有签到数据 |
-| `PASSWORD` | Secret | 管理面板访问口令 |
+## ⚠️ 两边不能同时开
+
+Cloudflare 和 Actions 各有一个 `*/30`。同时开会：
+
+- 签到跑两遍（大部分站点返回「今日已签」，但少数会报错）
+- 锁机制互相干扰，出现莫名的 `skipped: 已有运行在途`
+
+**切换方式**：
+
+```
+切到 Actions   →  删 Cloudflare 的 cron（PUT [] 到 /schedules）
+切回 Worker    →  在仓库 Settings → Actions 禁用 workflow
+```
+
 
 ## ⚠️ 会被自动覆盖
 
