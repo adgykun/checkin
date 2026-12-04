@@ -23,10 +23,13 @@ name: checkin
 # ===============================================================
 
 on:
-  # 默认关闭 —— 因为 Cloudflare 那边已经在跑，两边同时开会重复签到。
-  # 要切到 Actions，先把这里放开，再去 Cloudflare 删掉 cron。
-  # schedule:
-  #   - cron: '*/30 * * * *'
+  # 每 30 分钟一次。
+  #
+  # ⚠️ 2026-12-04 起由本 workflow 接管，Cloudflare 那边的 cron 已删除。
+  #    仓库里的 index.js 仍然可以部署回 Cloudflare 跑（见 wrangler.toml），
+  #    但两边不能同时开 —— 会出现重复签到和锁冲突。
+  schedule:
+    - cron: '*/30 * * * *'
 
   workflow_dispatch:
 
