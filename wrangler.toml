@@ -1,0 +1,29 @@
+name = "checkin"
+main = "index.js"
+compatibility_date = "2026-11-14"
+
+# ---------------------------------------------------------------
+# 签到台主 Worker
+#
+# KV 绑定：
+#   wrangler kv namespace create CHECKIN_KV
+#   → 把 id 填进来
+# ---------------------------------------------------------------
+[[kv_namespaces]]
+binding = "CHECKIN_KV"
+id = "REPLACE_WITH_YOUR_KV_ID"
+
+[triggers]
+crons = ["*/30 * * * *"]
+
+# ---------------------------------------------------------------
+# 需要的 secret（用 wrangler secret put <NAME> 注入）
+#
+#   ADMIN_TOKEN    管理接口口令（GET /?key=xxx）
+#   FEISHU_WEBHOOK 飞书自定义机器人地址（可选，失败时通知）
+#
+# 说明：本 Worker 由上游项目整文件同步，cf-checkin-sync 每 6 小时覆盖一次。
+# 若自行改动，记得关掉 sync，否则会被冲掉。
+# ---------------------------------------------------------------
+[vars]
+# ADMIN_TOKEN = ""    # 用 secret 注入
