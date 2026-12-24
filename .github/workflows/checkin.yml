@@ -23,20 +23,15 @@ name: checkin
 # ===============================================================
 
 on:
-  # 2026-12-24 起降频为每天 1 次（UTC 13:00 = 北京 21:00）。
+  # 每 30 分钟一次。
   #
-  # 另一套调度：Cloudflare Worker 的 cron 同步改为每天 1 次（UTC 01:00 = 北京 09:00）。
-  # 两套仍可能同时命中，签到幂等（当日已签会返回 skipped），不影响。
-  # cron-job.org 每 30 分钟发来的 workflow_dispatch 不带 manual 参数，会在下面被跳过。
+  # ⚠️ 2026-12-04 起由本 workflow 接管，Cloudflare 那边的 cron 已删除。
+  #    仓库里的 index.js 仍然可以部署回 Cloudflare 跑（见 wrangler.toml），
+  #    但两边不能同时开 —— 会出现重复签到和锁冲突。
   schedule:
     - cron: '0 13 * * *'
 
   workflow_dispatch:
-    inputs:
-      manual:
-        description: '在 Actions 页面手动运行时勾选此项'
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -51,7 +46,7 @@ concurrency:
 
 jobs:
   checkin:
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.manual == true)
+    if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
