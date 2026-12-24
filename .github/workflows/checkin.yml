@@ -29,7 +29,7 @@ on:
   #    仓库里的 index.js 仍然可以部署回 Cloudflare 跑（见 wrangler.toml），
   #    但两边不能同时开 —— 会出现重复签到和锁冲突。
   schedule:
-    - cron: '*/30 * * * *'
+    - cron: '0 13 * * *'  # 2026-12-24 降频：每天 1 次（北京 21:00）
 
   workflow_dispatch:
 
