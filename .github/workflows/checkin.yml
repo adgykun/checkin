@@ -32,6 +32,11 @@ on:
     - cron: '0 13 * * *'
 
   workflow_dispatch:
+    inputs:
+      force:
+        description: force run
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -46,7 +51,7 @@ concurrency:
 
 jobs:
   checkin:
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.force == true)
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
