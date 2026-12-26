@@ -84,7 +84,7 @@ jobs:
             curl -fsS -m 10 "$URL/fail" || true
           fi
 
-      # 签到本身的异常（某站点失败、登录态失效）由 cf-checkin-push 负责推送，
+      # 站点级异常由 checkin.yml 的「异常推送」负责，
       # 这里只通报工作流级别的失败：KV 不可用、配置缺失、脚本报错。
       - name: 失败通知
         if: failure()
