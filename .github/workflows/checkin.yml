@@ -20,6 +20,7 @@ name: checkin
 #   CF_ACCOUNT_ID    账号 ID
 #   CHECKIN_KV_ID    签到数据所在的 KV id
 #   CHECKIN_PASSWORD 管理面板口令（可选，签到流程通常不需要）
+#   FEISHU_WEBHOOK   站点级异常推送（可选，未配置则静默）
 # ===============================================================
 
 on:
@@ -72,6 +73,18 @@ jobs:
           CHECKIN_PASSWORD: ${{ secrets.CHECKIN_PASSWORD }}
         run: node run.mjs
 
+      # 站点级异常（登录态失效、签到失败等）写进 KV 后由这里挑出来推飞书；
+      # 正常结果静默，游标存在 CHECKIN_KV 的 v1:push_cursor，不再需要独立仓库。
+      - name: 异常推送
+        if: always()
+        continue-on-error: true
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CHECKIN_KV_ID: ${{ secrets.CHECKIN_KV_ID }}
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+        run: node push_alerts.mjs
+
       - name: 心跳上报
         if: always()
         continue-on-error: true
@@ -84,8 +97,7 @@ jobs:
             curl -fsS -m 10 "$URL/fail" || true
           fi
 
-      # 签到本身的异常（某站点失败、登录态失效）由 cf-checkin-push 负责推送，
-      # 这里只通报工作流级别的失败：KV 不可用、配置缺失、脚本报错。
+      # 站点级异常由上面的「异常推送」步骤负责；这里只通报工作流级别的失败。
       - name: 失败通知
         if: failure()
         continue-on-error: true
