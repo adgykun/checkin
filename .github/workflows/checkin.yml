@@ -1,4 +1,4 @@
-name: checkin
+name: WorkBuddy 签到
 
 # ===============================================================
 # 签到台定时任务（GitHub Actions 版）
@@ -107,4 +107,4 @@ jobs:
           流程：${{ github.workflow }}
           时间：$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')
           日志：${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          bash notify-daily.sh "❌ checkin 签到任务失败" "$BODY"
+          bash notify-daily.sh "❌ WorkBuddy 签到任务失败" "$BODY"

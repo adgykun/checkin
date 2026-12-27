@@ -30,7 +30,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
-          GUARD_WORKFLOW: "checkin"
+          GUARD_WORKFLOW: "WorkBuddy 签到"
           GUARD_MAX_GAP_HOURS: "40"
         run: python daily_guard.py
 

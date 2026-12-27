@@ -1,4 +1,4 @@
-# checkin
+# WorkBuddy 每日签到
 
 WorkBuddy 每日自动签到（只保留 WorkBuddy 一个站点）。
 
