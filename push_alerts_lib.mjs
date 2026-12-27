@@ -88,7 +88,7 @@ async function writeCursor(env, lastKey, lastAt) {
 }
 
 async function collect(env) {
-  const tools = String(env.TOOL_IDS || "workbuddy,qoder,trae,69yun")
+  const tools = String(env.TOOL_IDS || "workbuddy")
     .split(",").map((s) => s.trim()).filter(Boolean);
   const out = [];
   for (const tool of tools) {

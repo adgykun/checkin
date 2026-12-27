@@ -19,7 +19,6 @@ name: checkin
 #   CF_API_TOKEN     Cloudflare API Token（KV Storage:Edit）
 #   CF_ACCOUNT_ID    账号 ID
 #   CHECKIN_KV_ID    签到数据所在的 KV id
-#   CHECKIN_PASSWORD 管理面板口令（可选，签到流程通常不需要）
 #   FEISHU_WEBHOOK   站点级异常推送（可选，未配置则静默）
 # ===============================================================
 
@@ -70,7 +69,6 @@ jobs:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           CHECKIN_KV_ID: ${{ secrets.CHECKIN_KV_ID }}
-          CHECKIN_PASSWORD: ${{ secrets.CHECKIN_PASSWORD }}
         run: node run.mjs
 
       # 站点级异常（登录态失效、签到失败等）写进 KV 后由这里挑出来推飞书；
